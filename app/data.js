@@ -1,10 +1,9 @@
-// DompetRumah — the sample household and every benchmark the site quotes.
-// The household is a worked example (a Jakarta family of four), and every
-// rupiah figure in its budget is real arithmetic the planner re-checks live.
-// Benchmarks are BPS (Statistics Indonesia) figures with their year, so a
-// visitor can judge the example against the country it lives in.
+// DompetRumah — data. One worked example (a Jakarta family of four) plus
+// the national figures it is judged against. The household's budget is
+// constructed arithmetic: every line below is re-added by the planner and
+// must sum to the household income exactly. Benchmarks are BPS (Statistics
+// Indonesia) numbers with their year attached, so a reader can check them.
 
-// The sample household: two earners, two children, renting in East Jakarta.
 export const HOUSEHOLD = {
   name: 'The Prameswari household',
   members: '2 adults, 2 children · renting in East Jakarta',
@@ -14,7 +13,7 @@ export const HOUSEHOLD = {
   ],
 };
 
-// The month's plan. group is needs, wants or future; guide is the share of
+// The monthly plan. group is needs, wants or future; guide is the share of
 // income a household like this usually lands in, as a [low, high] percent.
 export const CATEGORIES = [
   { id: 'rent', name: 'Rent (kontrakan)', group: 'needs', amount: 2200000, guide: [18, 28], note: 'Three rooms, East Jakarta, paid on the 1st' },
@@ -28,6 +27,35 @@ export const CATEGORIES = [
   { id: 'extras', name: 'Shopping & extras', group: 'wants', amount: 330000, guide: [2, 6], note: 'Clothes, toiletries beyond the basics, small repairs' },
   { id: 'savings', name: 'Savings & emergency fund', group: 'future', amount: 1000000, guide: [10, 20], note: 'Moved out on payday, before anything else is spent' },
   { id: 'cicilan', name: 'Motorbike installment (cicilan)', group: 'future', amount: 499876, guide: [0, 10], note: '14 payments left on the family motorbike' },
+];
+
+// What the household has actually spent so far this month, per category,
+// as of 26 November 2026 — four days of the month remain. Two lines are
+// already over their budget; the dashboard says so plainly.
+export const ACTUALS_AS_OF = '26 November 2026';
+export const DAYS_LEFT = 4;
+export const ACTUALS = [
+  { id: 'rent', spent: 2200000 },
+  { id: 'groceries', spent: 2180000 },
+  { id: 'transport', spent: 690000 },
+  { id: 'utilities', spent: 720000 },
+  { id: 'education', spent: 650000 },
+  { id: 'health', spent: 350000 },
+  { id: 'parents', spent: 350000 },
+  { id: 'eatingout', spent: 640000 },
+  { id: 'extras', spent: 410000 },
+  { id: 'savings', spent: 1000000 },
+  { id: 'cicilan', spent: 499876 },
+];
+
+// The last few expenses the household wrote down, newest first. The
+// "log an expense" form on the dashboard adds to this list while you use it.
+export const EXPENSES = [
+  { date: '25 Nov', category: 'groceries', note: 'Pasar: beras 5 kg, ayam, sayur seminggu', amount: 185000 },
+  { date: '24 Nov', category: 'transport', note: 'Bensin motor + parkir', amount: 45000 },
+  { date: '23 Nov', category: 'eatingout', note: 'Makan bakso sekeluarga, Minggu malam', amount: 120000 },
+  { date: '22 Nov', category: 'extras', note: 'Seragam sekolah anak, satu stel', amount: 150000 },
+  { date: '21 Nov', category: 'utilities', note: 'Token PLN 200 ribu', amount: 200000 },
 ];
 
 // Six months of the household's actual cash flow, rupiah. December carries a
@@ -81,4 +109,13 @@ export const GUIDE_RANGES = [
   { name: 'Savings & emergency fund', range: '10–20%', tip: 'Pay it on payday, into a separate account. What is left at month-end is never what gets saved.' },
   { name: 'Installments (cicilan)', range: 'under 10%', tip: 'Count every installment together — motorbike, phone, paylater. Above 30% of income in total debt payments is the danger line lenders watch.' },
   { name: 'Fun & eating out', range: '3–8%', tip: 'A small, protected fun budget is what makes the rest of the plan survivable. Cutting it to zero is how budgets die in month two.' },
+];
+
+// Warning signs that a household budget is quietly failing, for the guide.
+export const WARNING_SIGNS = [
+  { sign: 'The savings line is whatever is left', why: 'Saving what remains means saving nothing in a tight month. The month the emergency fund is raided is the month the plan has already failed.' },
+  { sign: 'One category is always over', why: 'A line that runs over every month is not overspending — it is a wrong budget. Raise the line and cut somewhere honest instead of re-breaking the same promise.' },
+  { sign: 'Payday loans or paylater cover the last week', why: 'Borrowing to reach month-end turns a Rp500.000 gap into a Rp600.000 bill next month. The gap grows every cycle until something breaks.' },
+  { sign: 'Nobody knows what was spent yesterday', why: 'A budget no one writes down is a guess. Five minutes of logging a week is what turns the plan from a wish into a record.' },
+  { sign: 'Every month starts with a surprise bill', why: 'School fees, vehicle tax, Eid clothes and the annual BPJS catch-up are all predictable. A month that "suddenly" costs more was planned with the calendar closed.' },
 ];

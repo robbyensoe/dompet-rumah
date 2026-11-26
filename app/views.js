@@ -1,18 +1,65 @@
-// DompetRumah — the pages. Dashboard, Planner, Goals and Guide, built from
-// data.js through charts.js. The Planner and the calculators keep their
-// state in this module and recompute on every keystroke: every control on
-// the site does what it says.
+// DompetRumah — the pages. Dashboard, Planner, Goals and Guide, built
+// from data.js through charts.js. The Planner, the expense log and the
+// calculators keep their working state in this module and recompute on
+// every keystroke: every control on the site does what it says.
 
-import { BENCHMARKS, BILLS, CASHFLOW, CATEGORIES, GOALS, GUIDE_RANGES, HOUSEHOLD } from './data.js';
-import { cashflowChart, donut, esc, progress, rp, rpShort, splitMeter } from './charts.js';
+import { ACTUALS, ACTUALS_AS_OF, BENCHMARKS, BILLS, CASHFLOW, CATEGORIES, DAYS_LEFT, EXPENSES, GOALS, GUIDE_RANGES, HOUSEHOLD, WARNING_SIGNS } from './data.js';
+import { actualBars, cashflowChart, donut, esc, progress, rp, rpShort, splitMeter } from './charts.js';
 
 const incomeOf = (earners) => earners.reduce((a, e) => a + e.amount, 0);
 const totalIncome = incomeOf(HOUSEHOLD.earners);
 const catTotal = CATEGORIES.reduce((a, c) => a + c.amount, 0);
 const groupTotal = (g) => CATEGORIES.filter((c) => c.group === g).reduce((a, c) => a + c.amount, 0);
 const GROUP_NAMES = { needs: 'Needs', wants: 'Wants', future: 'Future' };
+const catName = (id) => (CATEGORIES.find((c) => c.id === id) || { name: id }).name;
+
+// The expense tracker's working copy: starts as the household's actuals
+// and the expenses they have written down, and grows while you use it.
+const actuals = Object.fromEntries(ACTUALS.map((a) => [a.id, a.spent]));
+const expenses = EXPENSES.map((e) => ({ ...e }));
 
 /* ---------------- Dashboard ---------------- */
+
+function actualsSummary() {
+  const spent = Object.values(actuals).reduce((a, v) => a + v, 0);
+  const over = CATEGORIES.filter((c) => actuals[c.id] > c.amount);
+  return { spent, left: totalIncome - spent, over };
+}
+
+function actualsBody() {
+  const s = actualsSummary();
+  const rows = CATEGORIES.map((c) => ({ name: c.name, budget: c.amount, spent: actuals[c.id] || 0 }));
+  const log = expenses
+    .map(
+      (e) => `<li><span class="exp-date">${esc(e.date)}</span><span class="exp-note">${esc(e.note)}</span><span class="exp-cat">${esc(catName(e.category))}</span><b>${rp(e.amount)}</b></li>`,
+    )
+    .join('');
+  return `
+  <div class="actuals-summary">
+    <div class="sum-cell"><span>Spent so far</span><b>${rp(s.spent)}</b></div>
+    <div class="sum-cell ${s.left < 0 ? 'bad' : 'good'}"><span>${s.left < 0 ? 'Over the month' : 'Still unspent'}</span><b>${rp(Math.abs(s.left))}</b></div>
+    <div class="sum-cell"><span>Lines over budget</span><b>${s.over.length} of ${CATEGORIES.length}</b></div>
+  </div>
+  ${actualBars(rows)}
+  <p class="note" id="actuals-note">${s.over.length
+    ? `${s.over.map((c) => `${esc(c.name)} is over by ${rp(actuals[c.id] - c.amount)}`).join(' and ')}. The money has to come from somewhere — groceries still hold ${rp(CATEGORIES.find((c) => c.id === 'groceries').amount - actuals.groceries)}.`
+    : 'Every line is still inside its budget.'}
+  ${DAYS_LEFT} days left in the month. Log an expense below and this panel updates at once.</p>
+  <h3 class="subhead">Log an expense</h3>
+  <form class="expense-form" id="expense-form">
+    <label class="ctl">Category
+      <select id="exp-cat">${CATEGORIES.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="ctl">Amount (Rp)
+      <input type="number" min="1" step="1000" id="exp-amt" placeholder="50000" required></label>
+    <label class="ctl grow">What was it?
+      <input type="text" id="exp-note" placeholder="e.g. Pasar: beras dan ayam" maxlength="80" required></label>
+    <button type="submit" class="btn">Catat</button>
+  </form>
+  <p class="form-msg" id="exp-msg" role="status"></p>
+  <h3 class="subhead">Recently written down</h3>
+  <ul class="expense-log" id="expense-log">${log}</ul>
+  <p class="more"><button type="button" class="linkbtn" id="actuals-reset">Back to the household's example figures</button></p>`;
+}
 
 export function dashboardPage() {
   const future = groupTotal('future');
@@ -71,6 +118,10 @@ export function dashboardPage() {
     <p class="more"><a href="#/goals">The goals, with calculators &rarr;</a></p>
   </section>
 </div>
+<section class="panel" id="actuals-panel">
+  <header class="panel-head"><h2>Spent so far vs the budget</h2><span class="src">As of ${esc(ACTUALS_AS_OF)}</span></header>
+  <div id="actuals-body">${actualsBody()}</div>
+</section>
 <section class="panel">
   <header class="panel-head"><h2>Six months of cash flow</h2><span class="src">July – December 2026</span></header>
   ${cashflowChart(CASHFLOW)}
@@ -86,23 +137,58 @@ export function mountDashboard() {
   const boxes = document.querySelectorAll('[data-bill]');
   const count = document.getElementById('bill-count');
   const note = document.getElementById('bill-note');
-  if (!boxes.length || !count || !note) return;
-  const apply = () => {
-    let paid = 0;
-    let paidAmt = 0;
-    let dueAmt = 0;
-    boxes.forEach((box) => {
-      const bill = BILLS[Number(box.dataset.bill)];
-      if (box.checked) { paid += 1; paidAmt += bill.amount; } else { dueAmt += bill.amount; }
-      box.closest('.bill').classList.toggle('is-paid', box.checked);
-    });
-    count.textContent = `${paid} of ${BILLS.length} paid`;
-    note.textContent = paid === BILLS.length
-      ? `All ${BILLS.length} bills settled: ${rp(paidAmt)} out the door.`
-      : `${rp(paidAmt)} settled so far; ${rp(dueAmt)} still to go out this month. Tick a bill as you pay it.`;
+  if (boxes.length && count && note) {
+    const apply = () => {
+      let paid = 0;
+      let paidAmt = 0;
+      let dueAmt = 0;
+      boxes.forEach((box) => {
+        const bill = BILLS[Number(box.dataset.bill)];
+        if (box.checked) { paid += 1; paidAmt += bill.amount; } else { dueAmt += bill.amount; }
+        box.closest('.bill').classList.toggle('is-paid', box.checked);
+      });
+      count.textContent = `${paid} of ${BILLS.length} paid`;
+      note.textContent = paid === BILLS.length
+        ? `All ${BILLS.length} bills settled: ${rp(paidAmt)} out the door.`
+        : `${rp(paidAmt)} settled so far; ${rp(dueAmt)} still to go out this month. Tick a bill as you pay it.`;
+    };
+    boxes.forEach((box) => box.addEventListener('change', apply));
+    apply();
+  }
+  const body = document.getElementById('actuals-body');
+  if (!body) return;
+  const redraw = () => { body.innerHTML = actualsBody(); wireActuals(); };
+  const wireActuals = () => {
+    const form = document.getElementById('expense-form');
+    if (form) {
+      form.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const cat = document.getElementById('exp-cat').value;
+        const amt = Math.floor(Number(document.getElementById('exp-amt').value) || 0);
+        const noteText = document.getElementById('exp-note').value.trim();
+        const msg = document.getElementById('exp-msg');
+        if (amt <= 0 || !noteText) {
+          if (msg) msg.textContent = 'Fill in an amount above zero and say what it was.';
+          return;
+        }
+        actuals[cat] = (actuals[cat] || 0) + amt;
+        expenses.unshift({ date: 'Today', category: cat, note: noteText, amount: amt });
+        redraw();
+        const fresh = document.getElementById('exp-msg');
+        if (fresh) fresh.textContent = `${rp(amt)} added to ${catName(cat)} — the bars above moved.`;
+      });
+    }
+    const reset = document.getElementById('actuals-reset');
+    if (reset) {
+      reset.addEventListener('click', () => {
+        ACTUALS.forEach((a) => { actuals[a.id] = a.spent; });
+        expenses.length = 0;
+        EXPENSES.forEach((e) => expenses.push({ ...e }));
+        redraw();
+      });
+    }
   };
-  boxes.forEach((box) => box.addEventListener('change', apply));
-  apply();
+  wireActuals();
 }
 
 /* ---------------- Planner ---------------- */
@@ -162,6 +248,12 @@ export function plannerPage() {
     .join('')}</div>
   <div class="controls wrap">${earnerInputs}</div>
   <div class="summary" id="planner-summary"></div>
+  <p class="warn" id="planner-warn" role="status"></p>
+  <div class="plan-actions">
+    <button type="button" class="btn" id="copy-plan">Copy the plan as text</button>
+    <button type="button" class="btn ghost" id="reset-plan">Back to the example household</button>
+    <span class="form-msg" id="copy-msg" role="status"></span>
+  </div>
 </section>
 <section class="panel">
   <header class="panel-head"><h2>The budget lines</h2><span class="src">Guide = a healthy share of income</span></header>
@@ -187,6 +279,12 @@ function plannerSummary() {
 export function mountPlanner() {
   const summary = document.getElementById('planner-summary');
   if (!summary) return;
+  const warn = document.getElementById('planner-warn');
+  const clamp = (input) => {
+    const v = Number(input.value);
+    if (Number.isNaN(v) || v < 0) { input.value = 0; return 0; }
+    return Math.floor(v);
+  };
   const refresh = () => {
     const s = plannerSummary();
     summary.innerHTML = `
@@ -207,14 +305,24 @@ export function mountPlanner() {
         guideCell.innerHTML = `<span class="guide ${state}">${state === 'within' ? 'Within' : state === 'above' ? 'Above' : 'Below'} guide ${lo}–${hi}%</span>`;
       }
     }
+    if (warn) {
+      const hogs = CATEGORIES.filter((c) => s.income > 0 && (planner.amounts[c.id] || 0) / s.income > 0.5);
+      warn.textContent = s.income <= 0
+        ? 'Income is zero, so shares cannot be worked out. Put in at least one income first.'
+        : hogs.length
+          ? `${hogs.map((c) => c.name).join(' and ')} take${hogs.length > 1 ? '' : 's'} more than half the income on ${hogs.length > 1 ? 'their own' : 'its own'} — no household survives that for long.`
+          : s.left < 0
+            ? `The plan spends ${rp(-s.left)} more than the money coming in. Trim a line or raise an income before the month starts.`
+            : '';
+    }
   };
   HOUSEHOLD.earners.forEach((_, i) => {
     const input = document.getElementById(`earn-${i}`);
-    if (input) input.addEventListener('input', () => { planner.earners[i] = Number(input.value) || 0; refresh(); });
+    if (input) input.addEventListener('input', () => { planner.earners[i] = clamp(input); refresh(); });
   });
   for (const c of CATEGORIES) {
     const input = document.getElementById(`amt-${c.id}`);
-    if (input) input.addEventListener('input', () => { planner.amounts[c.id] = Number(input.value) || 0; refresh(); });
+    if (input) input.addEventListener('input', () => { planner.amounts[c.id] = clamp(input); refresh(); });
   }
   document.querySelectorAll('[data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -226,20 +334,59 @@ export function mountPlanner() {
       refresh();
     });
   });
+  const copyBtn = document.getElementById('copy-plan');
+  const copyMsg = document.getElementById('copy-msg');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      const s = plannerSummary();
+      const lines = [
+        'DompetRumah — my monthly plan',
+        `Money in: ${rp(s.income)} · Planned: ${rp(s.planned)} · Left to assign: ${rp(s.left)}`,
+        ...CATEGORIES.map((c) => `${c.name}: ${rp(planner.amounts[c.id] || 0)}`),
+        `Needs ${((s.needs / s.income) * 100 || 0).toFixed(0)}% · wants ${((s.wants / s.income) * 100 || 0).toFixed(0)}% · future ${s.savingsRate.toFixed(1)}%`,
+      ];
+      const text = lines.join('\n');
+      let done = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        done = true;
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { done = document.execCommand('copy'); } catch { done = false; }
+        ta.remove();
+      }
+      if (copyMsg) copyMsg.textContent = done ? 'Plan copied — paste it anywhere.' : 'Copy did not work in this browser; the plan is still on screen.';
+    });
+  }
+  const resetBtn = document.getElementById('reset-plan');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      planner.earners = HOUSEHOLD.earners.map((e) => e.amount);
+      planner.amounts = Object.fromEntries(CATEGORIES.map((c) => [c.id, c.amount]));
+      planner.earners.forEach((v, i) => { const el = document.getElementById(`earn-${i}`); if (el) el.value = v; });
+      for (const c of CATEGORIES) { const el = document.getElementById(`amt-${c.id}`); if (el) el.value = planner.amounts[c.id]; }
+      refresh();
+    });
+  }
   refresh();
 }
 
 /* ---------------- Goals ---------------- */
 
 export function goalsPage() {
-  const cards = GOALS.map((g) => {
+  const cards = GOALS.map((g, i) => {
     const left = g.target - g.saved;
     const months = Math.ceil(left / g.monthly);
     return `<article class="goal-card">
   <div class="goal-name">${esc(g.name)}</div>
   ${progress(g.saved, g.target)}
   <p>${esc(g.note)}</p>
-  <div class="goal-next">${rp(left)} to go · at ${rp(g.monthly)} a month, done in about <b>${months} months</b></div>
+  <div class="goal-next" id="goal-next-${i}">${rp(left)} to go · at ${rp(g.monthly)} a month, done in about <b>${months} months</b></div>
+  <label class="ctl goal-extra">Add extra each month (Rp)
+    <input type="number" min="0" step="50000" value="0" data-goal="${i}" aria-label="Extra monthly saving for ${esc(g.name)}"></label>
 </article>`;
   }).join('');
   return `
@@ -247,7 +394,8 @@ export function goalsPage() {
   <p class="eyebrow">Goals</p>
   <h1>What the savings are for</h1>
   <p class="lede">A budget holds when the savings have names. These are the Prameswari
-  household's four — and below, the two calculators they used to size them.</p>
+  household's four — and below, the two calculators they used to size them. Try adding
+  extra to a goal and watch its finish date move closer.</p>
 </section>
 <section class="goal-grid">${cards}</section>
 <div class="cols">
@@ -286,6 +434,20 @@ export function goalsPage() {
 }
 
 export function mountGoals() {
+  document.querySelectorAll('[data-goal]').forEach((input) => {
+    input.addEventListener('input', () => {
+      const i = Number(input.dataset.goal);
+      const g = GOALS[i];
+      const extra = Math.max(0, Math.floor(Number(input.value) || 0));
+      const left = g.target - g.saved;
+      const per = g.monthly + extra;
+      const months = Math.ceil(left / per);
+      const out = document.getElementById(`goal-next-${i}`);
+      if (out) {
+        out.innerHTML = `${rp(left)} to go · at ${rp(per)} a month${extra > 0 ? ` (including ${rp(extra)} extra)` : ''}, done in about <b>${months} months</b>`;
+      }
+    });
+  });
   const efOut = document.getElementById('ef-out');
   if (efOut) {
     const spend = document.getElementById('ef-spend');
@@ -330,6 +492,9 @@ export function guidePage() {
   const ranges = GUIDE_RANGES.map(
     (g) => `<tr><td class="cat-name">${esc(g.name)}</td><td class="num range">${esc(g.range)}</td><td>${esc(g.tip)}</td></tr>`,
   ).join('');
+  const signs = WARNING_SIGNS.map(
+    (w) => `<li><b>${esc(w.sign)}</b><span>${esc(w.why)}</span></li>`,
+  ).join('');
   return `
 <section class="page-head">
   <p class="eyebrow">Guide</p>
@@ -353,6 +518,13 @@ export function guidePage() {
     <thead><tr><th>Category</th><th class="num">Range</th><th>What to know</th></tr></thead>
     <tbody>${ranges}</tbody>
   </table></div>
+</section>
+<section class="panel">
+  <header class="panel-head"><h2>Five signs the budget is quietly failing</h2></header>
+  <ul class="signs">${signs}</ul>
+  <p class="note">One sign is a warning; three together mean the plan needs rewriting, not
+  more willpower. Start with the smallest fix — a weekly grocery cap, or moving savings
+  to payday — and let the record on the dashboard prove it works.</p>
 </section>
 <section class="panel">
   <header class="panel-head"><h2>The payday routine</h2></header>

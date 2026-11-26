@@ -1,18 +1,19 @@
-// DompetRumah — formatting and chart builders. Plain SVG and HTML from the
-// data in data.js: no library, no canvas, no network.
+// DompetRumah — formatting and the charts. Everything here is plain SVG
+// and HTML built from the data in data.js: no chart library, no canvas,
+// no network, so the whole site works from its own files alone.
 
-// Escape a value for HTML text.
+// Escape a value for use as HTML text.
 export const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// 9929876 -> "Rp9.929.876" (Indonesian grouping, dots for thousands).
+// 9929876 -> "Rp9.929.876" (Indonesian grouping: dots for thousands).
 export function rp(n) {
   const neg = n < 0;
   const digits = String(Math.round(Math.abs(n)));
   return `${neg ? '−Rp' : 'Rp'}${digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
 }
 
-// 9929876 -> "Rp9,93 jt" for tight chart labels.
+// 9929876 -> "Rp9,93 jt", for chart labels too tight for the full figure.
 export function rpShort(n) {
   if (Math.abs(n) >= 1000000) {
     return `Rp${(n / 1000000).toFixed(2).replace('.', ',')} jt`;
@@ -20,9 +21,9 @@ export function rpShort(n) {
   return rp(n);
 }
 
-// A donut of parts [{name, value}] with a warm earth palette, total in the
-// middle and a legend with amounts. Slices under ~2% merge into "Other" in
-// the legend only — the ring always shows every part.
+// A donut of parts [{name, value}] in a warm earth palette, with the total
+// in the middle and a legend with amounts. The ring always shows every
+// part, however small its slice.
 const PALETTE = [
   '#1d7a4f', '#d97706', '#2f6fb2', '#b44a6e', '#7a5c2e', '#4a7c59',
   '#c2611d', '#5b6abf', '#8a8d3a', '#946b54', '#3a7ca5',
@@ -55,8 +56,8 @@ export function donut(parts, centerTop, centerSub) {
 </div>`;
 }
 
-// Paired bars for the cash-flow months: income (green) against spending
-// (amber), scaled to the largest figure, with the month's surplus noted.
+// Paired bars for the cash-flow months: money in (green) against money out
+// (amber), scaled to the largest figure, with the month's leftover noted.
 export function cashflowChart(rows) {
   const max = Math.max(...rows.map((r) => Math.max(r.income, r.spent)));
   const bar = (v, cls) =>
@@ -76,15 +77,15 @@ export function cashflowChart(rows) {
 <span class="swatch" style="background:var(--amber)"></span>Money out</p>`;
 }
 
-// A single segmented bar of the needs / wants / future split, with the
-// 50 / 30 / 20 rule's marks drawn under it for comparison.
+// One segmented bar for the needs / wants / future split, with the marks
+// of the classic 50 / 30 / 20 rule drawn underneath for comparison. A
+// segment only carries its name when it is wide enough to hold it; the
+// caption below always spells out all three shares in full.
 export function splitMeter(needs, wants, future) {
   const total = needs + wants + future || 1;
   const pn = (needs / total) * 100;
   const pw = (wants / total) * 100;
   const pf = (future / total) * 100;
-  // A segment only carries its name when it is wide enough to hold it; the
-  // caption below always spells out all three shares.
   const label = (name, p) => (p >= 22 ? `${name} ${p.toFixed(0)}%` : p >= 7 ? `${p.toFixed(0)}%` : '');
   return `<div class="split">
   <div class="split-bar">
@@ -103,4 +104,28 @@ export function progress(saved, target) {
   const pct = Math.min(100, (saved / target) * 100);
   return `<div class="prog"><div class="prog-fill" style="width:${pct.toFixed(1)}%"></div></div>
   <div class="prog-label">${rp(saved)} of ${rp(target)} — <b>${pct.toFixed(0)}%</b></div>`;
+}
+
+// Actual spending against the budget, one row per category. The pale track
+// is the budget; the fill is what is already spent. A line that has passed
+// its budget fills in red and says by how much.
+export function actualBars(rows) {
+  const max = Math.max(...rows.map((r) => Math.max(r.budget, r.spent)));
+  return `<div class="actuals">${rows
+    .map((r) => {
+      const over = r.spent - r.budget;
+      const pct = Math.min(100, (r.spent / max) * 100);
+      const budgetPct = Math.min(100, (r.budget / max) * 100);
+      return `<div class="act-row ${over > 0 ? 'is-over' : ''}">
+  <div class="act-name">${esc(r.name)}</div>
+  <div class="act-track" style="--fill:${pct.toFixed(1)}%; --mark:${budgetPct.toFixed(1)}%">
+    <div class="act-fill"></div><span class="act-mark"></span>
+  </div>
+  <div class="act-nums"><b>${rpShort(r.spent)}</b><span>of ${rpShort(r.budget)}</span>${over > 0 ? `<em>over by ${rp(over)}</em>` : ''}</div>
+</div>`;
+    })
+    .join('')}</div>
+<p class="cf-key"><span class="swatch" style="background:var(--green)"></span>Spent so far
+<span class="swatch" style="background:var(--panel-2); border:1px solid var(--line)"></span>Budget line
+<span class="swatch" style="background:var(--red)"></span>Over budget</p>`;
 }
